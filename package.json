@@ -31,6 +31,7 @@
   },
   "dependencies": {
     "cors": "^2.8.6",
+    "cron": "^1.8.3",
     "dotenv": "^17.4.2",
     "exceljs": "^4.4.0",
     "express": "^5.2.1",
