@@ -11,16 +11,18 @@ const cors = require("cors");
 const multer = require("multer");
 const { google } = require("googleapis");
 const stream = require("stream");
+const cron = require('node-cron'); // NEW: added for scheduled reminder checks
+
 // AMC Reminder Service
-const { 
+const {
   checkAMCExpiryAndSendReminders,
-  setAdminInstance: setAMCInstance 
+  setAdminInstance: setAMCInstance
 } = require('./amcReminderService');
 
 // Subscription Reminder Service
-const { 
+const {
   checkSubscriptionAndSendReminders,
-  setAdminInstance: setSubscriptionInstance 
+  setAdminInstance: setSubscriptionInstance
 } = require('./subscriptionReminderService');
 
 // ============================================================
@@ -29,10 +31,10 @@ const {
 
 // Initialize Firebase Admin (v14+ compatible)
 if (!getApps().length) {
-  const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT 
-    ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT) 
+  const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT
+    ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)
     : null;
-  
+
   if (serviceAccount) {
     initializeApp({
       credential: cert(serviceAccount),
@@ -55,6 +57,7 @@ console.log('✅ Firestore instance created');
 setAMCInstance(db);
 setSubscriptionInstance(db);
 console.log('✅ Firestore instance shared with AMC and Subscription services');
+
 /* =========================
    ENVIRONMENT VARIABLES
 ========================= */
@@ -266,22 +269,22 @@ app.post("/upload-service-docs", upload.any(), async (req, res) => {
     const docType = req.body.docType || "Documents";
 
     const folderLockKey = `${clientName}_${serviceName}_${docType}_${currentFY}`;
-    
+
     while (global.folderCreationLocks.get(folderLockKey) === true) {
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    
+
     global.folderCreationLocks.set(folderLockKey, true);
-    
+
     try {
       const clientFolderId = await findOrCreateFolder(clientName, FOLDER_ID);
       const serviceRootFolder = await findOrCreateFolder("Service & Product", clientFolderId);
       const financialFolderId = await findOrCreateFolder(currentFY, serviceRootFolder);
       const mainFolderId = await findOrCreateFolder(serviceName, financialFolderId);
       const docFolderId = await findOrCreateFolder(docType, mainFolderId);
-      
+
       req.folderIds = { docFolderId };
-      
+
     } finally {
       global.folderCreationLocks.set(folderLockKey, false);
     }
@@ -351,22 +354,22 @@ app.post("/upload-amc-docs", upload.any(), async (req, res) => {
     const docType = req.body.docType || "Documents";
 
     const folderLockKey = `amc_${clientName}_${serviceName}_${docType}_${currentFY}`;
-    
+
     while (global.folderCreationLocks.get(folderLockKey) === true) {
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    
+
     global.folderCreationLocks.set(folderLockKey, true);
-    
+
     try {
       const clientFolderId = await findOrCreateFolder(clientName, FOLDER_ID);
       const amcRootFolder = await findOrCreateFolder("AMC", clientFolderId);
       const financialFolderId = await findOrCreateFolder(currentFY, amcRootFolder);
       const mainFolderId = await findOrCreateFolder(serviceName, financialFolderId);
       const docFolderId = await findOrCreateFolder(docType, mainFolderId);
-      
+
       req.folderIds = { docFolderId };
-      
+
     } finally {
       global.folderCreationLocks.set(folderLockKey, false);
     }
@@ -443,26 +446,26 @@ app.post("/upload-weekly-backup", upload.single("file"), async (req, res) => {
   try {
     const { weekday, backupType, timestamp } = req.body;
     const file = req.file;
-    
+
     if (!file || !weekday) {
       return res.status(400).json({ success: false, error: 'Missing file or weekday' });
     }
-    
+
     console.log(`📤 Receiving ${backupType || 'JSON'} backup for ${weekday}`);
-    
+
     let backupsFolderId = BACKUPS_FOLDER_ID;
     if (!backupsFolderId) {
       backupsFolderId = await findOrCreateFolder("NetCom CRM Backups", null);
       console.log(`📁 Created backups folder at ROOT level: ${backupsFolderId}`);
     }
-    
+
     const dayFolderId = await findOrCreateFolder(weekday, backupsFolderId);
     const jsonFolderId = await findOrCreateFolder("JSON", dayFolderId);
     const excelFolderId = await findOrCreateFolder("Excel", dayFolderId);
-    
+
     let targetFolderId;
     let fileName;
-    
+
     if (backupType === 'excel') {
       targetFolderId = excelFolderId;
       fileName = `backup.xlsx`;
@@ -470,33 +473,33 @@ app.post("/upload-weekly-backup", upload.single("file"), async (req, res) => {
       targetFolderId = jsonFolderId;
       fileName = `backup.json`;
     }
-    
+
     const query = `name='${fileName}' and '${targetFolderId}' in parents and trashed=false`;
     const existingFiles = await drive.files.list({
       q: query,
       fields: "files(id, name)"
     });
-    
+
     if (existingFiles.data.files.length > 0) {
       for (const existingFile of existingFiles.data.files) {
         await drive.files.delete({ fileId: existingFile.id });
         console.log(`🗑️ Deleted old ${weekday} ${backupType} backup`);
       }
     }
-    
+
     const mediaStream = stream.Readable.from(file.buffer);
-    
+
     const fileMetadata = {
       name: fileName,
       parents: [targetFolderId],
     };
-    
+
     if (backupType === 'excel') {
       fileMetadata.mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     } else {
       fileMetadata.mimeType = 'application/json';
     }
-    
+
     const uploadedFile = await drive.files.create({
       requestBody: fileMetadata,
       media: {
@@ -505,7 +508,7 @@ app.post("/upload-weekly-backup", upload.single("file"), async (req, res) => {
       },
       fields: 'id, name, webViewLink'
     });
-    
+
     await drive.permissions.create({
       fileId: uploadedFile.data.id,
       requestBody: {
@@ -513,16 +516,16 @@ app.post("/upload-weekly-backup", upload.single("file"), async (req, res) => {
         type: 'anyone'
       }
     });
-    
-    console.log(`✅ Uploaded ${weekday} ${backupType} backup (replaced old one)`);
-    
+
+    console.log(`✅ Uploaded ${weekday} ${backupType || 'JSON'} backup (replaced old one)`);
+
     res.json({
       success: true,
       message: `${weekday} ${backupType || 'JSON'} backup uploaded successfully`,
       fileId: uploadedFile.data.id,
       fileLink: uploadedFile.data.webViewLink
     });
-    
+
   } catch (error) {
     console.error('Upload backup error:', error);
     res.status(500).json({ success: false, error: error.message });
@@ -535,21 +538,21 @@ app.post("/upload-weekly-backup", upload.single("file"), async (req, res) => {
 app.get("/get-weekly-backup/:weekday", async (req, res) => {
   try {
     const { weekday } = req.params;
-    
+
     let backupsFolderId = BACKUPS_FOLDER_ID;
-    
+
     if (!backupsFolderId) {
       backupsFolderId = await findOrCreateFolder("NetCom CRM Backups", null);
     }
-    
+
     const fileName = `${weekday}.json`;
     const query = `name='${fileName}' and '${backupsFolderId}' in parents and trashed=false`;
-    
+
     const files = await drive.files.list({
       q: query,
       fields: "files(id, name, webViewLink)"
     });
-    
+
     if (files.data.files.length > 0) {
       res.json({ success: true, file: files.data.files[0] });
     } else {
@@ -585,6 +588,7 @@ app.get("/api/test-amc-reminders", async (req, res) => {
     res.status(500).json({ success: false, error: error.message });
   }
 });
+
 /* =========================
    SUBSCRIPTION REMINDER ROUTES
 ========================= */
@@ -603,7 +607,6 @@ async function runAMCReminderCheck(req, res) {
 }
 
 app.get("/api/check-amc-reminders", runAMCReminderCheck);
-app.post("/api/check-amc-reminders", runAMCReminderCheck);
 
 app.get("/api/test-subscription-reminders", async (req, res) => {
   try {
@@ -615,11 +618,41 @@ app.get("/api/test-subscription-reminders", async (req, res) => {
     res.status(500).json({ success: false, error: error.message });
   }
 });
+
 /* =========================
    TEST ROUTE
 ========================= */
 app.get("/", (req, res) => {
   res.send("NetCom CRM Node Backend Running");
+});
+
+/* ============================================================
+   CRON JOBS - SCHEDULED REMINDER CHECKS (NEW)
+   Runs every day at 12:00 AM IST (Asia/Kolkata).
+   Render servers run in UTC, so we set the timezone explicitly.
+============================================================ */
+cron.schedule('0 0 * * *', async () => {
+  console.log('⏰ [CRON] Running AMC reminder check (12:00 AM IST)');
+  try {
+    const result = await checkAMCExpiryAndSendReminders();
+    console.log(`✅ [CRON] AMC reminder check completed: ${JSON.stringify(result)}`);
+  } catch (error) {
+    console.error('❌ [CRON] Error in AMC reminder check:', error);
+  }
+}, {
+  timezone: 'Asia/Kolkata'
+});
+
+cron.schedule('0 0 * * *', async () => {
+  console.log('⏰ [CRON] Running subscription reminder check (12:00 AM IST)');
+  try {
+    const result = await checkSubscriptionAndSendReminders();
+    console.log(`✅ [CRON] Subscription reminder check completed: ${JSON.stringify(result)}`);
+  } catch (error) {
+    console.error('❌ [CRON] Error in subscription reminder check:', error);
+  }
+}, {
+  timezone: 'Asia/Kolkata'
 });
 
 /* =========================
