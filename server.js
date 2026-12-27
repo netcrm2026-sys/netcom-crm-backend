@@ -608,6 +608,22 @@ async function runAMCReminderCheck(req, res) {
 
 app.get("/api/check-amc-reminders", runAMCReminderCheck);
 
+app.get("/api/check-subscription-reminders", async (req, res) => {
+  try {
+    console.log("🔍 Subscription reminder check triggered");
+
+    const result = await checkSubscriptionAndSendReminders();
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in subscription reminder check:", error);
+
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
 app.get("/api/test-subscription-reminders", async (req, res) => {
   try {
     console.log("🧪 Test Subscription reminder triggered");
