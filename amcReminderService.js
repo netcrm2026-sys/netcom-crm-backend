@@ -1,8 +1,8 @@
 const { sendEmail } = require('./emailService');
 
-/============================================================
-/ FIRESTORE INSTANCE REFERENCE (SET FROM SERVER)
-============================================================/
+//============================================================
+//FIRESTORE INSTANCE REFERENCE (SET FROM SERVER)
+//============================================================
 
 let dbInstance = null;
 
@@ -18,9 +18,9 @@ function getFirestore() {
   return dbInstance;
 }
 
-/============================================================
-/ DATE HELPER - India timezone safe
-============================================================/
+//============================================================
+// DATE HELPER - India timezone safe
+//============================================================/
 
 const TIME_ZONE = 'Asia/Kolkata';
 
@@ -121,9 +121,9 @@ function formatDate(dateValue) {
   ].join('-');
 }
 
-/============================================================
-/ AMC EXPIRY & PAYMENT REMINDER SERVICE
-============================================================/
+//============================================================
+// AMC EXPIRY & PAYMENT REMINDER SERVICE
+//============================================================/
 
 // Expiry reminder intervals (preserved existing)
 const REMINDER_DAYS = [30, 20, 15, 10, 5, 3, 2, 1, 0];
@@ -244,9 +244,9 @@ async function checkAMCExpiryAndSendReminders() {
   }
 }
 
-/============================================================
-/ SEND AMC EXPIRY & PAYMENT EMAIL
-============================================================/
+//============================================================
+// SEND AMC EXPIRY & PAYMENT EMAIL
+//============================================================/
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -553,9 +553,9 @@ async function sendAMCExpiryEmail(recipients, expiringAMCs, pendingPaymentAMCs) 
   await sendEmail(toEmail, subject, htmlContent);
 }
 
-/============================================================
-/ EXPORT
-============================================================/
+//============================================================
+// EXPORT
+//============================================================/
 
 module.exports = {
   checkAMCExpiryAndSendReminders,
