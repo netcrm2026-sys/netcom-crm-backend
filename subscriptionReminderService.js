@@ -64,7 +64,7 @@ function generateGreeting(employeeName = 'Team') {
 const SUBSCRIPTION_REMINDER_DAYS = [30, 20, 15, 10, 5, 3, 2, 1, 0];
 
 // REMINDER DAYS FOR PAYMENT DUE
-const PAYMENT_REMINDER_DAYS = [10, 5, 3, 2, 1, 0];
+const SUBSCRIPTION_PAYMENT_INTERVALS = [5, 3, 1];
 
 async function checkSubscriptionAndSendReminders() {
   console.log('🔍 Checking subscription payment reminders...');

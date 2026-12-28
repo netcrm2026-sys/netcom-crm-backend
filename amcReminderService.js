@@ -28,6 +28,8 @@ function getFirestore() {
 
 const REMINDER_DAYS = [30, 20, 15, 10, 5, 3, 2, 1, 0];
 
+const PAYMENT_REMINDER_DAYS = [5, 3, 1];
+
 function formatDate(dateString) {
   if (!dateString) return '—';
   const date = new Date(dateString);
@@ -72,6 +74,9 @@ async function checkAMCExpiryAndSendReminders() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     
+    // Payment due installments check (independent of expiry)
+const paymentDueInstallments = [];
+
     const expiringAMCs = [];
     
     clients.forEach(client => {
@@ -85,14 +90,52 @@ async function checkAMCExpiryAndSendReminders() {
        // Calculate days remaining (excluding today)
 const daysUntilExpiry = Math.ceil((endDate - today) / (1000 * 60 * 60 * 24));
         
-        if (REMINDER_DAYS.includes(daysUntilExpiry) && daysUntilExpiry >= 0) {
-          expiringAMCs.push({
-            clientName: client.name || 'Unknown Client',
-            amcName: amc.amcName || 'Unnamed AMC',
-            endDate: amc.endDate,
-            daysUntilExpiry: daysUntilExpiry,
-          });
-        }
+       // ========== CHECK AMC EXPIRY (existing logic) ==========
+if (REMINDER_DAYS.includes(daysUntilExpiry) && daysUntilExpiry >= 0) {
+expiringAMCs.push({
+  clientName: client.name || 'Unknown Client',
+  amcName: amc.amcName || 'Unnamed AMC',
+  endDate: amc.endDate,
+  daysUntilExpiry: daysUntilExpiry,
+  hasPaymentDueInstallments: paymentDueInstallments.length > 0,
+  paymentDueCount: paymentDueInstallments.length,
+  // paymentDueInstallments is NOT stored here - it's used separately in the email
+});
+}
+
+
+
+// ========== CHECK AMC INSTALLMENT PAYMENTS (NEW - INDEPENDENT) ==========
+if (amc.installments && amc.installments.length > 0) {
+  amc.installments.forEach(inst => {
+    // Skip if already paid or no due date
+    if (!inst.dueDate || inst.paymentReceived) return;
+    
+    // Validate pending amount > 0
+    const pendingAmount = inst.pendingAmount || 0;
+    if (pendingAmount <= 0) return;
+    
+    // Calculate days until due with timezone handling
+    const dueDate = new Date(inst.dueDate);
+    dueDate.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const daysUntilDue = Math.ceil((dueDate - today) / (1000 * 60 * 60 * 24));
+    
+    // Check against payment reminder intervals [5, 3, 1]
+    if (PAYMENT_REMINDER_DAYS.includes(daysUntilDue) && daysUntilDue > 0) {
+      paymentDueInstallments.push({
+        installmentNo: inst.installmentNo || 0,
+        dueDate: inst.dueDate,
+        daysUntilDue,
+        amount: inst.amount || 0,
+        pendingAmount: pendingAmount,
+        clientName: client.name || 'Unknown Client',
+        amcName: amc.amcName || 'Unnamed AMC'
+      });
+    }
+  });
+}
       });
     });
     
@@ -104,10 +147,10 @@ const daysUntilExpiry = Math.ceil((endDate - today) / (1000 * 60 * 60 * 24));
     console.log(`📧 Found ${expiringAMCs.length} AMC(s) to remind about`);
     
     // 4. Send email
-    await sendAMCExpiryEmail(recipients, expiringAMCs);
+   await sendAMCExpiryEmail(recipients, expiringAMCs, paymentDueInstallments);
     
     console.log(`✅ Sent AMC reminder email`);
-    return { success: true, count: expiringAMCs.length };
+   return { success: true, count: expiringAMCs.length + (paymentDueInstallments ? paymentDueInstallments.length : 0) };
     
   } catch (error) {
     console.error('❌ Error checking AMC reminders:', error);
@@ -118,7 +161,7 @@ const daysUntilExpiry = Math.ceil((endDate - today) / (1000 * 60 * 60 * 24));
 // ============================================================
 // SEND AMC EXPIRY EMAIL
 // ============================================================
-async function sendAMCExpiryEmail(recipients, amcs) {
+async function sendAMCExpiryEmail(recipients, amcs, paymentDueInstallments) {
   // Group by days remaining for better organization
   const grouped = {};
   amcs.forEach(amc => {
@@ -381,9 +424,39 @@ async function sendAMCExpiryEmail(recipients, amcs) {
             </tr>
           </thead>
           <tbody>
-            ${amcList}
+            ${amcList}${paymentSection}
           </tbody>
         </table>
+
+        <!-- Payment dues section -->
+${paymentDueInstallments.length > 0 ? `
+  <div class="summary-box" style="margin-bottom: 24px; border-left: 4px solid #dc3545;">
+    <div class="stat">
+      <span class="number">${paymentDueInstallments.length}</span>
+      <span class="label">Installment Payment</span>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="padding: 8px;">Installment</th>
+        <th style="padding: 8px;">Due Date</th>
+        <th style="padding: 8px;">Pending Amount</th>
+        <th style="padding: 8px; text-align: center;">Days Left</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${paymentDueInstallments.map(inst => `
+        <tr>
+          <td style="padding: 8px;">#${inst.installmentNo}</td>
+          <td style="padding: 8px;">${formatDate(inst.dueDate)}</td>
+          <td style="padding: 8px;">₹${Number(inst.pendingAmount).toLocaleString()}</td>
+          <td style="padding: 8px;">${inst.daysUntilDue} days</td>
+        </tr>
+      `).join('')}
+    </tbody>
+  </table>
+` : ''}
 
         <div class="footer">
           <div>This is an automated reminder from <span class="brand">NetCRM</span></div>
